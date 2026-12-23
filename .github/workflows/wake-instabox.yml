@@ -1,0 +1,66 @@
+name: Wake InstaBox Before KiroCrew Cron
+
+on:
+  schedule:
+    # 08:55 JST (UTC+9) = 23:55 UTC (前一日)
+    - cron: "55 23 * * *"
+    # 20:55 JST (UTC+9) = 11:55 UTC
+    - cron: "55 11 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Wake InstaBox machine
+        env:
+          INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+          MACHINE_ID: ${{ secrets.INSTABOX_MACHINE_ID }}
+        run: |
+          set -euo pipefail
+          BASE_URL="https://api.instabox.sh/v1/machines/${MACHINE_ID}"
+          AUTH=(-H "Authorization: Bearer ${INSTABOX_API_KEY}" -H "Content-Type: application/json")
+
+          STATUS_JSON=$(curl -sf "${AUTH[@]}" "${BASE_URL}" || true)
+          STATE=$(echo "$STATUS_JSON" | jq -r '.state // .status // empty' 2>/dev/null || true)
+          echo "Current state: ${STATE:-unknown}"
+
+          wake_call() {
+            local endpoint="$1"
+            local code
+            code=$(curl -s -o /tmp/instabox_resp.json -w "%{http_code}" -X POST "${AUTH[@]}" "${BASE_URL}/${endpoint}")
+            echo "POST /${endpoint} -> HTTP ${code}"
+            cat /tmp/instabox_resp.json; echo ""
+
+            if [ "$code" -eq 409 ]; then
+              if grep -q "machine_cooldown" /tmp/instabox_resp.json; then
+                echo "Machine is in cooldown; cannot wake yet."
+                exit 1
+              fi
+              if grep -q "operation_conflict" /tmp/instabox_resp.json; then
+                echo "Resume already in progress; waiting..."
+                sleep 15
+                return 0
+              fi
+            fi
+
+            if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+              exit 1
+            fi
+          }
+
+          case "$STATE" in
+            running)
+              echo "Already running."
+              ;;
+            stopped)
+              wake_call "start"
+              ;;
+            paused|suspended)
+              wake_call "resume" || wake_call "wake"
+              ;;
+            *)
+              wake_call "wake"
+              ;;
+          esac
