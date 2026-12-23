@@ -6,6 +6,7 @@ on:
     - cron: "55 23 * * *"
     # 20:55 JST (UTC+9) = 11:55 UTC
     - cron: "55 11 * * *"
+    - cron: "55 12 * * *"
   workflow_dispatch: {}
 
 jobs:
