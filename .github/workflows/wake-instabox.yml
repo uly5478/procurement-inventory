@@ -29,7 +29,11 @@ jobs:
           wake_call() {
             local endpoint="$1"
             local code
-            code=$(curl -s -o /tmp/instabox_resp.json -w "%{http_code}" -X POST "${AUTH[@]}" "${BASE_URL}/${endpoint}")
+            local idem_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${endpoint}"
+            code=$(curl -s -o /tmp/instabox_resp.json -w "%{http_code}" \
+              -X POST "${AUTH[@]}" \
+              -H "Idempotency-Key: ${idem_key}" \
+              "${BASE_URL}/${endpoint}")
             echo "POST /${endpoint} -> HTTP ${code}"
             cat /tmp/instabox_resp.json; echo ""
 
